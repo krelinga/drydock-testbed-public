@@ -50,7 +50,8 @@ limit_state() {
 # phase comments on the baseline's issue and PR.
 bot_phase() {
   local phase=$1 issue=${2:-} pr=${3:-} n
-  local branch="probe/$nonce-$phase"
+  # Under drydock/: the Feature's pre-push hook refuses any other branch.
+  local branch="drydock/probe-$nonce-$phase"
   say "App bot, $phase"
 
   if attempt issue.create "$phase" gh api "repos/$repo/issues" \
@@ -173,8 +174,8 @@ cleanup() {
     gh issue close "$n" -R "$repo" >/dev/null && echo "    closed issue #$n"
   done
   for b in baseline limited; do
-    git push -q origin --delete "probe/$nonce-$b" 2>/dev/null && echo "    deleted branch probe/$nonce-$b"
-    git branch -q -D "probe/$nonce-$b" 2>/dev/null
+    git push -q origin --delete "drydock/probe-$nonce-$b" 2>/dev/null && echo "    deleted branch drydock/probe-$nonce-$b"
+    git branch -q -D "drydock/probe-$nonce-$b" "probe/$nonce-$b" 2>/dev/null
   done
   echo "    (search can lag a few seconds; re-run './probe.sh cleanup $nonce' if anything is left open)"
 }
