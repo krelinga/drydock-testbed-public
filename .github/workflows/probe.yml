@@ -1,0 +1,69 @@
+# Run by probe.sh, never by hand: it acts as github-actions[bot] and prints
+# one line per attempt for probe.sh to read back from the run's log.
+name: probe
+run-name: probe ${{ inputs.nonce }} ${{ inputs.phase }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      nonce:
+        description: probe.sh's id for this run (letters and digits)
+        required: true
+        type: string
+      phase:
+        description: baseline (limit off) or limited (limit on)
+        required: true
+        type: choice
+        options: [baseline, limited]
+      issue:
+        description: the baseline issue to comment on
+        required: true
+        type: string
+      pr:
+        description: the baseline pull request to comment on
+        required: true
+        type: string
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      NONCE: ${{ inputs.nonce }}
+      PHASE: ${{ inputs.phase }}
+      ISSUE: ${{ inputs.issue }}
+      PR: ${{ inputs.pr }}
+    steps:
+      - name: Act as github-actions[bot]
+        shell: bash
+        run: |
+          set -u
+          [[ $NONCE =~ ^[a-z0-9]+$ && $ISSUE =~ ^[0-9]+$ && $PR =~ ^[0-9]+$ ]] || { echo "bad inputs"; exit 1; }
+          # The marker is built at run time so the script's own text, which
+          # the log also shows, never matches it.
+          m=PROBE
+          attempt() {
+            local name=$1 out
+            shift
+            if out=$("$@" 2>&1); then
+              echo "${m}|${name}|allowed|${out}"
+            else
+              echo "${m}|${name}|refused|$(printf '%s' "$out" | tail -n 1)"
+            fi
+          }
+          attempt issue.create gh api "repos/$REPO/issues" \
+            -f title="[probe $NONCE] $PHASE: issue by github-actions" \
+            -f body="Opened by the interaction-limits probe. Safe to close." \
+            --jq '"#\(.number) by \(.user.login)"'
+          attempt issue.comment gh api "repos/$REPO/issues/$ISSUE/comments" \
+            -f body="[probe $NONCE] $PHASE: comment by github-actions" \
+            --jq '"comment by \(.user.login)"'
+          attempt pr.comment gh api "repos/$REPO/issues/$PR/comments" \
+            -f body="[probe $NONCE] $PHASE: PR comment by github-actions" \
+            --jq '"comment by \(.user.login)"'
