@@ -27,7 +27,7 @@ attempt() {
     REPLY=$out
     return 0
   fi
-  out=$(printf '%s' "$out" | tail -n 1)
+  out=$(printf '%s' "$out" | grep -v '^\s*$' | tail -n 4 | tr '\n' ' ')
   result["bot $name $phase"]="refused: $out"
   printf '    %-14s REFUSED  %s\n' "$name" "$out"
   REPLY=
@@ -202,9 +202,11 @@ pause_for off "make sure the interaction limit is OFF (Settings -> Moderation op
 
 bot_phase baseline
 actions_phase baseline
-for k in "${!result[@]}"; do
-  [[ $k == *baseline && ${result[$k]} != allowed ]] \
-    && die "the baseline (limit off) failed: '$k' -> ${result[$k]}. Nothing below would mean anything. Clean up with: ./probe.sh cleanup $nonce"
+# In the order they ran, so the first failure is named rather than what it caused.
+for k in "bot issue.create" "bot issue.comment" "bot branch.push" "bot pr.create" "bot pr.comment" \
+    "actions issue.create" "actions issue.comment" "actions pr.comment"; do
+  [[ ${result["$k baseline"]:-not run} != allowed ]] \
+    && die "the baseline (limit off) failed: '$k' -> ${result["$k baseline"]:-not run}. Nothing below would mean anything. Clean up with: ./probe.sh cleanup $nonce"
 done
 echo
 echo "    Baseline passed: every action is allowed with the limit off."
