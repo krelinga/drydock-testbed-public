@@ -27,7 +27,7 @@ attempt() {
     REPLY=$out
     return 0
   fi
-  out=$(printf '%s' "$out" | tail -n 1)
+  out=$(printf '%s' "$out" | grep -v '^\s*$' | tail -n 4 | tr '\n' ' ')
   result["bot $name $phase"]="refused: $out"
   printf '    %-14s REFUSED  %s\n' "$name" "$out"
   REPLY=
@@ -50,7 +50,8 @@ limit_state() {
 # phase comments on the baseline's issue and PR.
 bot_phase() {
   local phase=$1 issue=${2:-} pr=${3:-} n
-  local branch="probe/$nonce-$phase"
+  # Under drydock/: the Feature's pre-push hook refuses any other branch.
+  local branch="drydock/probe-$nonce-$phase"
   say "App bot, $phase"
 
   if attempt issue.create "$phase" gh api "repos/$repo/issues" \
@@ -173,8 +174,8 @@ cleanup() {
     gh issue close "$n" -R "$repo" >/dev/null && echo "    closed issue #$n"
   done
   for b in baseline limited; do
-    git push -q origin --delete "probe/$nonce-$b" 2>/dev/null && echo "    deleted branch probe/$nonce-$b"
-    git branch -q -D "probe/$nonce-$b" 2>/dev/null
+    git push -q origin --delete "drydock/probe-$nonce-$b" 2>/dev/null && echo "    deleted branch drydock/probe-$nonce-$b"
+    git branch -q -D "drydock/probe-$nonce-$b" "probe/$nonce-$b" 2>/dev/null
   done
   echo "    (search can lag a few seconds; re-run './probe.sh cleanup $nonce' if anything is left open)"
 }
@@ -202,9 +203,11 @@ pause_for off "make sure the interaction limit is OFF (Settings -> Moderation op
 
 bot_phase baseline
 actions_phase baseline
-for k in "${!result[@]}"; do
-  [[ $k == *baseline && ${result[$k]} != allowed ]] \
-    && die "the baseline (limit off) failed: '$k' -> ${result[$k]}. Nothing below would mean anything. Clean up with: ./probe.sh cleanup $nonce"
+# In the order they ran, so the first failure is named rather than what it caused.
+for k in "bot issue.create" "bot issue.comment" "bot branch.push" "bot pr.create" "bot pr.comment" \
+    "actions issue.create" "actions issue.comment" "actions pr.comment"; do
+  [[ ${result["$k baseline"]:-not run} != allowed ]] \
+    && die "the baseline (limit off) failed: '$k' -> ${result["$k baseline"]:-not run}. Nothing below would mean anything. Clean up with: ./probe.sh cleanup $nonce"
 done
 echo
 echo "    Baseline passed: every action is allowed with the limit off."
